@@ -1,0 +1,44 @@
+Fix the DXVK build with mingw-w64 14 / GCC 16: add missing <cstdint> includes, drop a
+UUID that mingw-w64 now declares, and skip d3d9 (as before, its headers conflict too).
+diff -ru a/meson_options.txt b/meson_options.txt
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -1,6 +1,6 @@
+ option('enable_tests', type : 'boolean', value : false)
+ option('enable_dxgi',  type : 'boolean', value : true, description: 'Build DXGI')
+-option('enable_d3d9',  type : 'boolean', value : true, description: 'Build D3D9')
++option('enable_d3d9',  type : 'boolean', value : false, description: 'Build D3D9')
+ option('enable_d3d10', type : 'boolean', value : true, description: 'Build D3D10')
+ option('enable_d3d11', type : 'boolean', value : true, description: 'Build D3D11')
+ option('build_id',     type : 'boolean', value : false)
+diff -ru a/src/d3d10/d3d10_interfaces.h b/src/d3d10/d3d10_interfaces.h
+--- a/src/d3d10/d3d10_interfaces.h
++++ b/src/d3d10/d3d10_interfaces.h
+@@ -5,5 +5,4 @@
+ #ifdef _MSC_VER
+ struct __declspec(uuid("0803425a-57f5-4dd6-9465-a87570834a08")) ID3D10StateBlock;
+ #else
+-__CRT_UUID_DECL(ID3D10StateBlock, 0x0803425a,0x57f5,0x4dd6,0x94,0x65,0xa8,0x75,0x70,0x83,0x4a,0x08);
+ #endif
+diff -ru a/src/util/config/config.h b/src/util/config/config.h
+--- a/src/util/config/config.h
++++ b/src/util/config/config.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <cstdint>
++
+ #include <string>
+ #include <unordered_map>
+ 
+diff -ru a/src/util/util_bit.h b/src/util/util_bit.h
+--- a/src/util/util_bit.h
++++ b/src/util/util_bit.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <cstdint>
++
+ #ifndef _MSC_VER
+ #if defined(__WINE__) && defined(__clang__)
+ #pragma push_macro("_WIN32")

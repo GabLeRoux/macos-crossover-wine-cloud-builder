@@ -5,20 +5,28 @@
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
 
-[![.github/workflows/build_monolithic.yml](https://github.com/GabLeRoux/macos-crossover-cloud-build/workflows/Wine-Crossover-MacOS/badge.svg)](https://github.com/GabLeRoux/macos-crossover-cloud-build/actions)
-[![.github/workflows/build_monolithic.yml](https://github.com/GabLeRoux/macos-crossover-cloud-build/workflows/Wine-Crossover-MacOS-local/badge.svg)](https://github.com/GabLeRoux/macos-crossover-cloud-build/actions)
+[![.github/workflows/build_local.yml](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions/workflows/build_local.yml/badge.svg)](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions/workflows/build_local.yml)
 
 Let's build [FOSS CrossOver][foss-crossover] for macOS in the cloud! I found [some gists][crossover-gist] and I asked myself why don't we use the cloud and the free open source builders to build this? Here it is.
 
 ## How this works?
 
 1. See [Github Actions](https://github.com/features/actions)
-2. See [`.github/workflows/build_monolithic.yml`](./.github/workflows/build_monolithic.yml)
+2. See [`.github/workflows/build_local.yml`](./.github/workflows/build_local.yml)
 3. See [`build_local.sh`](./build_local.sh)
 
-## Is it working?
+## Which versions work?
 
-In principle yes, see the following image which is `notepad.exe` running inside wine on a macOS 10.15 machine:
+| CrossOver | Wine | Status |
+| --- | --- | --- |
+| 26.3.0 | 11.0 | Built by the GitHub action |
+| other 26.x | | Not tested, set `CROSS_OVER_VERSION` to try one |
+| 23 to 25 | 8.0.1 to 10.0 | Not supported. These versions are [reported][legacy-wine] not to build with the current Homebrew toolchain without major workarounds |
+| 19 to 22 | | Not supported. They need the `wine32on64` compiler from `gcenx/wine/cx-llvm`, which was [removed from the tap][cx-llvm-removed] in January 2025 |
+
+The build runs on `macos-15-intel`, because it needs an Intel Homebrew. It takes a few hours, about one of them for Homebrew dependencies that have to be compiled. Two things can break it later: GitHub retiring its Intel runners, and Homebrew, which [no longer builds packages for Intel Macs][homebrew-tiers] and plans to stop running on them in or after September 2027.
+
+This is `notepad.exe` running in an older build, on macOS 10.15:
 ![Notepad running in wine](doc/wine64_notepad.png)
 
 ## Inspiration
@@ -28,21 +36,21 @@ I learned about [Free and Open Source Software Code for CrossOver][foss-crossove
 ## Where to download builds? How can I run them?
 
 Builds are currently available as artifacts from github actions.
-Simply go to [the Actions tab](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions), click the newest green run from the main branch, scroll down to the artifacts and select the version of your choice.
-See however also [#25](https://github.com/GabLeRoux/macos-crossover-cloud-build/issues/25).
+Simply go to [the Actions tab](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions), click the newest green run from the main branch, scroll down to the artifacts and download the one you need. Artifacts expire after 90 days.
 
-After downloading and unpacking the tarball, e. g. to the `./wine-cx` folder, you need to remove the quarantine attribute using `sudo xattr -r -d com.apple.quarantine wine-cx`.
-Afterwards inside `./wine-cx/usr/local/bin` you will find the `wine32on64` and `wine64` binaries.
+The artifact contains two tarballs, `wine-cx<version>.tar.gz` and `dxvk-cx<version>.tar.gz`. After unpacking the first one, remove the quarantine attribute using `sudo xattr -r -d com.apple.quarantine wine-cx<version>`.
+Inside `usr/local/bin` you will find the `wine` binary. It runs both 32-bit and 64-bit Windows programs, there is no separate `wine32on64` or `wine64` anymore.
+
+The second tarball is DXVK for Direct3D 10 and 11. Its `setup_dxvk.sh` expects a `wine64` binary, so copy the files by hand: `x64/*.dll` to `system32` and `x32/*.dll` to `syswow64` in the `drive_c/windows` folder of your Wine prefix, then set `d3d10`, `d3d10_1`, `d3d10core`, `d3d11` and `dxgi` to "native" in the Libraries tab of `winecfg`. We have not tested DXVK with this Wine build.
+
+Wine is built for Intel, so an Apple Silicon Mac needs Rosetta 2. The libraries that Wine loads are not in the tarball: install `freetype`, `gnutls`, `molten-vk` and `sdl2` with an Intel Homebrew (in `/usr/local`).
 
 ## Can I run the build locally?
 
-It will only work if you're on macOS, but yes.
+It will only work if you're on macOS with an Intel Homebrew in `/usr/local`, but yes.
 Clone the project, read the scripts first, then feel free to run [`build_local.command`](./build_local.command) 👍.
-The script is a copy of the steps done in the github action in [`.github/workflows/build_monolithic.yml`](./.github/workflows/build_monolithic.yml).
+The GitHub action runs the same [`build_local.sh`](./build_local.sh).
 It contains some variables to allow for customizations.
-
-We try to keep [`build_local.sh`](./build_local.sh) synchronized with the action, but sometimes might miss a step.
-In case of issues with the local build compare the script to the steps in [`.github/workflows/build_monolithic.yml`](./.github/workflows/build_monolithic.yml) and possibly open an issue.
 
 Note, that this is an [MIT](LICENSE.md) repo. If you break something on your system doing so, it's your fault 😉
 
@@ -60,6 +68,9 @@ See  for some technical details.
 * [Winehq style macOS Builds][winehq-style]
 * [Detailed build script form phoenics][phoenics-winebuild]
 
+[legacy-wine]: https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/issues/51
+[cx-llvm-removed]: https://github.com/Gcenx/homebrew-wine/commit/f94a82c27ab21af4e00c723cf79598423dabeb64
+[homebrew-tiers]: https://docs.brew.sh/Support-Tiers
 [crossover-gist]: https://gist.github.com/sarimarton/471e9ff8046cc746f6ecb8340f942647
 [foss-crossover]: https://www.codeweavers.com/crossover/source
 [alex4386]: https://gist.github.com/Alex4386/4cce275760367e9f5e90e2553d655309
