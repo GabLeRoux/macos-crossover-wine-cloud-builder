@@ -50,6 +50,7 @@ jobs:
 
       - name: Check that wine runs 64-bit and 32-bit programs
         timeout-minutes: 10
+        shell: bash # with pipefail, so that a wine failure is not hidden by grep
         env:
           WINEPREFIX: ${{ runner.temp }}/wineprefix
           WINEDEBUG: -all

@@ -36,12 +36,12 @@ I learned about [Free and Open Source Software Code for CrossOver][foss-crossove
 ## Where to download builds? How can I run them?
 
 Builds are currently available as artifacts from github actions.
-Simply go to [the Actions tab](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions), click the newest green run, scroll down to the artifacts and download the one you need. Artifacts expire after 90 days.
+Simply go to [the Actions tab](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions), click the newest green run from the main branch, scroll down to the artifacts and download the one you need. Artifacts expire after 90 days.
 
 The artifact contains two tarballs, `wine-cx<version>.tar.gz` and `dxvk-cx<version>.tar.gz`. After unpacking the first one, remove the quarantine attribute using `sudo xattr -r -d com.apple.quarantine wine-cx<version>`.
 Inside `usr/local/bin` you will find the `wine` binary. It runs both 32-bit and 64-bit Windows programs, there is no separate `wine32on64` or `wine64` anymore.
 
-The second tarball is DXVK for Direct3D 10 and 11. Its `setup_dxvk.sh` expects a `wine64` binary, so copy the files by hand: `x64/*.dll` to `system32` and `x32/*.dll` to `syswow64` in the `drive_c/windows` folder of your Wine prefix. We have not tested DXVK with this Wine build.
+The second tarball is DXVK for Direct3D 10 and 11. Its `setup_dxvk.sh` expects a `wine64` binary, so copy the files by hand: `x64/*.dll` to `system32` and `x32/*.dll` to `syswow64` in the `drive_c/windows` folder of your Wine prefix, then set `d3d10`, `d3d10_1`, `d3d10core`, `d3d11` and `dxgi` to "native" in the Libraries tab of `winecfg`. We have not tested DXVK with this Wine build.
 
 Wine is built for Intel, so an Apple Silicon Mac needs Rosetta 2. The libraries that Wine loads are not in the tarball: install `freetype`, `gnutls`, `molten-vk` and `sdl2` with an Intel Homebrew (in `/usr/local`).
 
