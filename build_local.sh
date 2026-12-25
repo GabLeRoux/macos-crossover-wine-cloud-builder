@@ -18,11 +18,15 @@ endgroup() {
 export GITHUB_WORKSPACE=$(pwd)
 
 if [ -z "$CROSS_OVER_VERSION" ]; then
-    export CROSS_OVER_VERSION=22.0.1
+    export CROSS_OVER_VERSION=26.3.0
     echo "CROSS_OVER_VERSION not set building crossover-wine-${CROSS_OVER_VERSION}"
 fi
 
-export CX_MAJOR="${CROSS_OVER_VERSION:0:2}"
+# Older sources need a compiler that is not available anymore, see README.md
+if [[ ${CROSS_OVER_VERSION%%.*} -lt 26 ]]; then
+    echo "CrossOver ${CROSS_OVER_VERSION} is not supported, 26.0.0 is the oldest supported version"
+    exit 1
+fi
 
 # crossover source code to be downloaded
 export CROSS_OVER_SOURCE_URL=https://media.codeweavers.com/pub/crossover/source/crossover-sources-${CROSS_OVER_VERSION}.tar.gz
@@ -44,7 +48,7 @@ if ! command -v "/usr/local/bin/brew" &> /dev/null
 then
     echo "</usr/local/bin/brew> could not be found"
     echo "An Intel brew installation is required"
-    exit
+    exit 1
 fi
 
 # Manually configure $PATH
@@ -55,7 +59,7 @@ begingroup "Installing Dependencies"
 # build dependencies
 brew install \
     bison \
-    gcenx/wine/cx-llvm \
+    gettext \
     mingw-w64 \
     pkgconfig
 
@@ -65,18 +69,11 @@ brew install \
     gnutls \
     molten-vk \
     sdl2
-
-if [[ ${CX_MAJOR} < 22 ]]; then
-    brew install \
-        faudio \
-        libpng \
-        mpg123
-fi
 endgroup
 
 
-export CC="$(brew --prefix cx-llvm)/bin/clang"
-export CXX="${CC}++"
+export CC=clang
+export CXX=clang++
 export BISON="$(brew --prefix bison)/bin/bison"
 
 # Xcode12 by default enables '-Werror,-Wimplicit-function-declaration' (49917738)
@@ -88,8 +85,7 @@ export LDFLAGS="-Wl,-headerpad_max_install_names"
 # avoid weird linker errors with Xcode 10 and later
 export MACOSX_DEPLOYMENT_TARGET=10.14
 
-# see https://github.com/Gcenx/macOS_Wine_builds/issues/17#issuecomment-750346843
-export CROSSCFLAGS=$([[ ${CX_MAJOR} < 21 ]] && echo "-g -O2 -fcommon" || echo "-g -O2")
+export CROSSCFLAGS="-g -O2"
 
 export SDL2_CFLAGS="-I$(brew --prefix sdl2)/include -I$(brew --prefix sdl2)/include/SDL2"
 export ac_cv_lib_soname_MoltenVK="libMoltenVK.dylib"
@@ -98,7 +94,7 @@ export ac_cv_lib_soname_vulkan=""
 
 begingroup "Download & extracting source"
 if [[ ! -f ${CROSS_OVER_LOCAL_FILE}.tar.gz ]]; then
-    curl -o ${CROSS_OVER_LOCAL_FILE}.tar.gz ${CROSS_OVER_SOURCE_URL}
+    curl --fail --location -o ${CROSS_OVER_LOCAL_FILE}.tar.gz ${CROSS_OVER_SOURCE_URL}
 fi
 
 
@@ -109,76 +105,46 @@ tar xf ${CROSS_OVER_LOCAL_FILE}.tar.gz
 endgroup
 
 
-begingroup "Patch Add missing distversion.h"
-# Patch provided by Josh Dubois, CrossOver product manager, CodeWeavers.
-pushd sources/wine
-patch -p1 < ${GITHUB_WORKSPACE}/distversion.patch
-popd
-endgroup
+if [[ ! -f "${PACKAGE_UPLOAD}/${DXVK_INSTALLATION}.tar.gz" ]]; then
+    begingroup "Installing dependencies for DXVK"
+    brew install glslang
+    # The Homebrew meson pulls in a python that has to be built from source on Intel
+    python3 -m venv ${BUILDROOT}/meson
+    ${BUILDROOT}/meson/bin/pip install meson ninja
+    export PATH="${BUILDROOT}/meson/bin:${PATH}"
+    endgroup
 
-
-if [[ ${CROSS_OVER_VERSION} == 22.0.0 ]]; then
-    pushd sources/wine
-    patch -p1 < ${GITHUB_WORKSPACE}/CX22.0.0-vkd3d-1.4.patch
-    popd
-fi
-
-if [[ ${CX_MAJOR} == 20 ]]; then
-    begingroup "Patch wcslen() in ntdll/wcstring.c to prevent crash if a nullptr is supplied to the function (HACK)"
-    pushd sources/wine
-    patch -p1 < ${GITHUB_WORKSPACE}/wcstring.patch
+    begingroup "Applying patches to DXVK"
+    pushd sources/dxvk
+    patch -p1 < ${GITHUB_WORKSPACE}/dxvk-mingw-w64-14.patch
     popd
     endgroup
 
-    begingroup "Patch msvcrt to export the missing sincos function"
-    # https://gitlab.winehq.org/wine/wine/-/commit/f0131276474997b9d4e593bbf8c5616b879d3bd5
-    pushd sources/wine
-    patch -p1 < ${GITHUB_WORKSPACE}/msvcrt-sincos.patch
+    begingroup "Build DXVK"
+    mkdir -p ${INSTALLROOT}/${DXVK_INSTALLATION}
+    ${DXVK_BUILDSCRIPT} ${CROSS_OVER_VERSION} ${INSTALLROOT}/${DXVK_INSTALLATION} --no-package
+    endgroup
+
+    begingroup "Tar DXVK"
+    pushd ${INSTALLROOT}
+    tar -czf ${DXVK_INSTALLATION}.tar.gz ${DXVK_INSTALLATION}
     popd
+    endgroup
+
+    begingroup "Upload DXVK"
+    mkdir -p ${PACKAGE_UPLOAD}
+    cp ${INSTALLROOT}/${DXVK_INSTALLATION}.tar.gz ${PACKAGE_UPLOAD}/
     endgroup
 fi
 
 
-if [[ ${CX_MAJOR} -ge 21 ]]; then
-    if [[ ! -f "${PACKAGE_UPLOAD}/${DXVK_INSTALLATION}.tar.gz" ]]; then
-        begingroup "Applying patches to DXVK"
-        pushd sources/dxvk
-        patch -p1 < ${GITHUB_WORKSPACE}/0001-build-macOS-Fix-up-for-macOS.patch
-        patch -p1 < ${GITHUB_WORKSPACE}/0002-fix-d3d11-header-for-MinGW-9-1883.patch
-        patch -p1 < ${GITHUB_WORKSPACE}/0003-fixes-for-mingw-gcc-12.patch
-        popd
-        endgroup
-
-        begingroup "Installing dependencies for DXVK"
-        brew install \
-            meson \
-            glslang
-        endgroup
-
-        begingroup "Build DXVK"
-        ${DXVK_BUILDSCRIPT} master ${INSTALLROOT}/${DXVK_INSTALLATION} --no-package
-        endgroup
-
-        begingroup "Tar DXVK"
-        pushd ${INSTALLROOT}
-        tar -czf ${DXVK_INSTALLATION}.tar.gz ${DXVK_INSTALLATION}
-        popd
-        endgroup
-
-        begingroup "Upload DXVK"
-        mkdir -p ${PACKAGE_UPLOAD}
-        cp ${INSTALLROOT}/${DXVK_INSTALLATION}.tar.gz ${PACKAGE_UPLOAD}/
-        endgroup
-    fi
-fi
-
-
-begingroup "Configure wine64-${CROSS_OVER_VERSION}"
-mkdir -p ${BUILDROOT}/wine64-${CROSS_OVER_VERSION}
-pushd ${BUILDROOT}/wine64-${CROSS_OVER_VERSION}
+# --with-opengl would require EGL, OpenGL.framework is found without it
+begingroup "Configure wine-${CROSS_OVER_VERSION}"
+mkdir -p ${BUILDROOT}/wine-${CROSS_OVER_VERSION}
+pushd ${BUILDROOT}/wine-${CROSS_OVER_VERSION}
 ${WINE_CONFIGURE} \
     --disable-option-checking \
-    --enable-win64 \
+    --enable-archs=i386,x86_64 \
     --disable-winedbg \
     --disable-tests \
     --without-alsa \
@@ -199,7 +165,6 @@ ${WINE_CONFIGURE} \
     --with-mingw \
     --without-netapi \
     --with-opencl \
-    --with-opengl \
     --without-oss \
     --with-pcap \
     --with-pthread \
@@ -215,75 +180,15 @@ popd
 endgroup
 
 
-begingroup "Build wine64-${CROSS_OVER_VERSION}"
-pushd ${BUILDROOT}/wine64-${CROSS_OVER_VERSION}
-make -j$(sysctl -n hw.ncpu 2>/dev/null)
+begingroup "Build wine-${CROSS_OVER_VERSION}"
+pushd ${BUILDROOT}/wine-${CROSS_OVER_VERSION}
+make -k -j$(sysctl -n hw.ncpu 2>/dev/null)
 popd
 endgroup
 
 
-begingroup "Configure wine32on64-${CROSS_OVER_VERSION}"
-mkdir -p ${BUILDROOT}/wine32on64-${CROSS_OVER_VERSION}
-pushd ${BUILDROOT}/wine32on64-${CROSS_OVER_VERSION}
-${WINE_CONFIGURE} \
-    --disable-option-checking \
-    --enable-win32on64 \
-    --disable-winedbg \
-    --with-wine64=${BUILDROOT}/wine64-${CROSS_OVER_VERSION} \
-    --disable-tests \
-    --without-alsa \
-    --without-capi \
-    --with-coreaudio \
-    --with-cups \
-    --without-dbus \
-    --without-fontconfig \
-    --with-freetype \
-    --with-gettext \
-    --without-gettextpo \
-    --without-gphoto \
-    --with-gnutls \
-    --without-gssapi \
-    --without-gstreamer \
-    --without-inotify \
-    --without-krb5 \
-    --with-mingw \
-    --without-netapi \
-    --with-opencl \
-    --with-opengl \
-    --without-oss \
-    --with-pcap \
-    --with-pthread \
-    --without-pulse \
-    --without-sane \
-    --with-sdl \
-    --without-udev \
-    --with-unwind \
-    --without-usb \
-    --without-v4l2 \
-    --without-x \
-    --without-vulkan \
-    --disable-vulkan_1 \
-    --disable-winevulkan
-popd
-endgroup
-
-
-begingroup "Build wine32on64-${CROSS_OVER_VERSION}"
-pushd ${BUILDROOT}/wine32on64-${CROSS_OVER_VERSION}
-make -k -j$(sysctl -n hw.activecpu 2>/dev/null)
-popd
-endgroup
-
-
-begingroup "Install wine32on64-${CROSS_OVER_VERSION}"
-pushd ${BUILDROOT}/wine32on64-${CROSS_OVER_VERSION}
-make install-lib DESTDIR="${INSTALLROOT}/${WINE_INSTALLATION}"
-popd
-endgroup
-
-
-begingroup "Install wine64-${CROSS_OVER_VERSION}"
-pushd ${BUILDROOT}/wine64-${CROSS_OVER_VERSION}
+begingroup "Install wine-${CROSS_OVER_VERSION}"
+pushd ${BUILDROOT}/wine-${CROSS_OVER_VERSION}
 make install-lib DESTDIR="${INSTALLROOT}/${WINE_INSTALLATION}"
 popd
 endgroup
