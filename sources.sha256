@@ -1,0 +1,5 @@
+# SHA-256 of the CodeWeavers source archives that can be built.
+544d6ef462e5089017340ccf66df0a8cdc117aa9895d91d7c5d10edaa5fcbc56  crossover-sources-26.0.0.tar.gz
+e4ec87d5821a009dd1f1d2e36ffe2e24b8fcbae9516375ea42f95a16928ab8fa  crossover-sources-26.1.0.tar.gz
+3846ae094dd49c073467bb2b5e6e17d5bacaebcfab4b6dd2af3f132c64cad6cf  crossover-sources-26.2.0.tar.gz
+ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872  crossover-sources-26.3.0.tar.gz

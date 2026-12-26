@@ -17,21 +17,17 @@ endgroup() {
 
 export GITHUB_WORKSPACE=$(pwd)
 
+if [ -z "$CROSS_OVER_VERSION" ] && [ -f sources/VERSION ]; then
+    # unpacked source archive, or sources from an earlier build
+    export CROSS_OVER_VERSION=$(cat sources/VERSION)
+fi
+
 if [ -z "$CROSS_OVER_VERSION" ]; then
     export CROSS_OVER_VERSION=26.3.0
     echo "CROSS_OVER_VERSION not set building crossover-wine-${CROSS_OVER_VERSION}"
 fi
 
-# Older sources need a compiler that is not available anymore, see README.md
-if [[ ${CROSS_OVER_VERSION%%.*} -lt 26 ]]; then
-    echo "CrossOver ${CROSS_OVER_VERSION} is not supported, 26.0.0 is the oldest supported version"
-    exit 1
-fi
-
-# crossover source code to be downloaded
-export CROSS_OVER_SOURCE_URL=https://media.codeweavers.com/pub/crossover/source/crossover-sources-${CROSS_OVER_VERSION}.tar.gz
-export CROSS_OVER_LOCAL_FILE=crossover-${CROSS_OVER_VERSION}
-# directories / files inside the downloaded tar file directory structure
+# directories / files inside the source tree
 export WINE_CONFIGURE=$GITHUB_WORKSPACE/sources/wine/configure
 export DXVK_BUILDSCRIPT=$GITHUB_WORKSPACE/sources/dxvk/package-release.sh
 # build directories
@@ -39,9 +35,17 @@ export BUILDROOT=$GITHUB_WORKSPACE/build
 # target directory for installation
 export INSTALLROOT=$GITHUB_WORKSPACE/install
 export PACKAGE_UPLOAD=$GITHUB_WORKSPACE/upload
+
+source ./common.sh
+
+begingroup "Download & extracting source"
+fetch_sources
+set_names
+endgroup
+
 # artifact names
-export WINE_INSTALLATION=wine-cx${CROSS_OVER_VERSION}
-export DXVK_INSTALLATION=dxvk-cx${CROSS_OVER_VERSION}
+export WINE_INSTALLATION=${WINE_NAME}
+export DXVK_INSTALLATION=${DXVK_NAME}
 
 # Need to ensure Intel brew actually exists
 if ! command -v "/usr/local/bin/brew" &> /dev/null
@@ -92,19 +96,6 @@ export ac_cv_lib_soname_MoltenVK="libMoltenVK.dylib"
 export ac_cv_lib_soname_vulkan=""
 
 
-begingroup "Download & extracting source"
-if [[ ! -f ${CROSS_OVER_LOCAL_FILE}.tar.gz ]]; then
-    curl --fail --location -o ${CROSS_OVER_LOCAL_FILE}.tar.gz ${CROSS_OVER_SOURCE_URL}
-fi
-
-
-if [[ -d "${GITHUB_WORKSPACE}/sources" ]]; then
-    rm -rf ${GITHUB_WORKSPACE}/sources
-fi
-tar xf ${CROSS_OVER_LOCAL_FILE}.tar.gz
-endgroup
-
-
 if [[ ! -f "${PACKAGE_UPLOAD}/${DXVK_INSTALLATION}.tar.gz" ]]; then
     begingroup "Installing dependencies for DXVK"
     brew install glslang
@@ -116,13 +107,19 @@ if [[ ! -f "${PACKAGE_UPLOAD}/${DXVK_INSTALLATION}.tar.gz" ]]; then
 
     begingroup "Applying patches to DXVK"
     pushd sources/dxvk
-    patch -p1 < ${GITHUB_WORKSPACE}/dxvk-mingw-w64-14.patch
+    # already applied when a build is started again
+    if ! patch -p1 -R -s -f --dry-run < ${GITHUB_WORKSPACE}/dxvk-mingw-w64-14.patch > /dev/null; then
+        patch -p1 < ${GITHUB_WORKSPACE}/dxvk-mingw-w64-14.patch
+    fi
     popd
     endgroup
 
     begingroup "Build DXVK"
-    mkdir -p ${INSTALLROOT}/${DXVK_INSTALLATION}
-    ${DXVK_BUILDSCRIPT} ${CROSS_OVER_VERSION} ${INSTALLROOT}/${DXVK_INSTALLATION} --no-package
+    rm -rf ${BUILDROOT}/dxvk ${INSTALLROOT}/${DXVK_INSTALLATION}
+    mkdir -p ${BUILDROOT}/dxvk ${INSTALLROOT}
+    ${DXVK_BUILDSCRIPT} ${CROSS_OVER_VERSION} ${BUILDROOT}/dxvk --no-package
+    mv ${BUILDROOT}/dxvk/dxvk-${CROSS_OVER_VERSION} ${INSTALLROOT}/${DXVK_INSTALLATION}
+    add_licences dxvk ${INSTALLROOT}/${DXVK_INSTALLATION}
     endgroup
 
     begingroup "Tar DXVK"
@@ -133,6 +130,7 @@ if [[ ! -f "${PACKAGE_UPLOAD}/${DXVK_INSTALLATION}.tar.gz" ]]; then
 
     begingroup "Upload DXVK"
     mkdir -p ${PACKAGE_UPLOAD}
+    python3 check_archive.py dxvk ${INSTALLROOT}/${DXVK_INSTALLATION}.tar.gz
     cp ${INSTALLROOT}/${DXVK_INSTALLATION}.tar.gz ${PACKAGE_UPLOAD}/
     endgroup
 fi
@@ -191,17 +189,19 @@ begingroup "Install wine-${CROSS_OVER_VERSION}"
 pushd ${BUILDROOT}/wine-${CROSS_OVER_VERSION}
 make install-lib DESTDIR="${INSTALLROOT}/${WINE_INSTALLATION}"
 popd
+add_licences wine ${INSTALLROOT}/${WINE_INSTALLATION}
 endgroup
 
 
 begingroup "Tar Wine"
 pushd ${INSTALLROOT}
-tar -czvf ${WINE_INSTALLATION}.tar.gz ${WINE_INSTALLATION}
+tar -czf ${WINE_INSTALLATION}.tar.gz ${WINE_INSTALLATION}
 popd
 endgroup
 
 
 begingroup "Upload Wine"
 mkdir -p ${PACKAGE_UPLOAD}
+python3 check_archive.py wine ${INSTALLROOT}/${WINE_INSTALLATION}.tar.gz
 cp ${INSTALLROOT}/${WINE_INSTALLATION}.tar.gz ${PACKAGE_UPLOAD}/
 endgroup

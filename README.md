@@ -9,22 +9,24 @@
 
 Let's build [FOSS CrossOver][foss-crossover] for macOS in the cloud! I found [some gists][crossover-gist] and I asked myself why don't we use the cloud and the free open source builders to build this? Here it is.
 
-## How this works?
+## Download
 
-1. See [Github Actions](https://github.com/features/actions)
-2. See [`.github/workflows/build_local.yml`](./.github/workflows/build_local.yml)
-3. See [`build_local.sh`](./build_local.sh)
+Get a build from the [releases](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/releases). Each one has Wine, DXVK, their source code and checksums, and its notes say how to install and verify the files.
 
-## Which versions work?
+These are unofficial community builds of Wine, compiled from the open source code that CodeWeavers publishes for CrossOver. They are not CrossOver and do not include the CrossOver application. They are not made, endorsed or supported by CodeWeavers. CrossOver is a trademark of CodeWeavers, Inc.
 
-| CrossOver | Wine | Status |
+| CrossOver sources | Wine | Status |
 | --- | --- | --- |
-| 26.3.0 | 11.0 | Built by the GitHub action |
-| other 26.x | | Not tested, set `CROSS_OVER_VERSION` to try one |
+| 26.0.0, 26.1.0, 26.2.0, 26.3.0 | 11.0 | Built by the GitHub action |
 | 23 to 25 | 8.0.1 to 10.0 | Not supported. These versions are [reported][legacy-wine] not to build with the current Homebrew toolchain without major workarounds |
 | 19 to 22 | | Not supported. They need the `wine32on64` compiler from `gcenx/wine/cx-llvm`, which was [removed from the tap][cx-llvm-removed] in January 2025 |
 
-The build runs on `macos-15-intel`, because it needs an Intel Homebrew. It takes a few hours, about one of them for Homebrew dependencies that have to be compiled. Two things can break it later: GitHub retiring its Intel runners, and Homebrew, which [no longer builds packages for Intel Macs][homebrew-tiers] and plans to stop running on them in or after September 2027.
+### Known limits
+
+- Wine is built for Intel, so an Apple silicon Mac needs Rosetta 2. macOS 28 and later will need a Wine built for arm64, which this project does not make.
+- FreeType, GnuTLS, MoltenVK and SDL2 are not included. Wine loads them from an Intel Homebrew (in `/usr/local`) if they are there. Homebrew removes its Intel packages each time a formula is updated, so installing them can mean compiling them.
+- Only command line programs are tested. Graphical programs, games and DXVK are not.
+- The DXVK archive is for Direct3D 10 and 11. Its `setup_dxvk.sh` expects a `wine64` binary, so copy the files by hand: `x64/*.dll` to `system32` and `x32/*.dll` to `syswow64` in the `drive_c/windows` folder of your Wine prefix, then set `d3d10`, `d3d10_1`, `d3d10core`, `d3d11` and `dxgi` to "native" in the Libraries tab of `winecfg`.
 
 This is `notepad.exe` running in an older build, on macOS 10.15:
 ![Notepad running in wine](doc/wine64_notepad.png)
@@ -33,24 +35,29 @@ This is `notepad.exe` running in an older build, on macOS 10.15:
 
 I learned about [Free and Open Source Software Code for CrossOver][foss-crossover] and found [this gist][crossover-gist].
 
-## Where to download builds? How can I run them?
+## How this works?
 
-Builds are currently available as artifacts from github actions.
-Simply go to [the Actions tab](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions), click the newest green run from the main branch, scroll down to the artifacts and download the one you need. Artifacts expire after 90 days.
+[`build.yml`](./.github/workflows/build.yml) makes an archive with the sources, checked against [`sources.sha256`](./sources.sha256), then builds Wine and DXVK from that archive with [`build_local.sh`](./build_local.sh). It runs on `macos-15-intel`, because it needs an Intel Homebrew, and takes about two hours. Two workflows use it:
 
-The artifact contains two tarballs, `wine-cx<version>.tar.gz` and `dxvk-cx<version>.tar.gz`. After unpacking the first one, remove the quarantine attribute using `sudo xattr -r -d com.apple.quarantine wine-cx<version>`.
-Inside `usr/local/bin` you will find the `wine` binary. It runs both 32-bit and 64-bit Windows programs, there is no separate `wine32on64` or `wine64` anymore.
+- [`build_local.yml`](./.github/workflows/build_local.yml) checks pull requests and `main`. Its [artifacts](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions/workflows/build_local.yml) expire after 90 days.
+- [`release.yml`](./.github/workflows/release.yml) makes the releases.
 
-The second tarball is DXVK for Direct3D 10 and 11. Its `setup_dxvk.sh` expects a `wine64` binary, so copy the files by hand: `x64/*.dll` to `system32` and `x32/*.dll` to `syswow64` in the `drive_c/windows` folder of your Wine prefix, then set `d3d10`, `d3d10_1`, `d3d10core`, `d3d11` and `dxgi` to "native" in the Libraries tab of `winecfg`. We have not tested DXVK with this Wine build.
+Two things can break the build later: GitHub retiring its Intel runners, and Homebrew, which [no longer builds packages for Intel Macs][homebrew-tiers] and plans to stop running on them in or after September 2027.
 
-Wine is built for Intel, so an Apple Silicon Mac needs Rosetta 2. The libraries that Wine loads are not in the tarball: install `freetype`, `gnutls`, `molten-vk` and `sdl2` with an Intel Homebrew (in `/usr/local`).
+### How to make a release
+
+1. Run the [Release workflow](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/actions/workflows/release.yml) from `main`. Choose the version and keep "dry run" on to build and check everything without a release.
+2. Run it again with "dry run" off. It creates the tag, for example `26.3.0-1`, and publishes the release once all its files are uploaded and checked.
+
+A release is never replaced. To build the same version again, use the next build number. To add a version, add its SHA-256 to `sources.sha256` and its number to the lists in `build_local.yml` and `release.yml`. The build stops if a bundled library is not in [`licences.txt`](./licences.txt), or if an archive has an unexpected file.
 
 ## Can I run the build locally?
 
 It will only work if you're on macOS with an Intel Homebrew in `/usr/local`, but yes.
 Clone the project, read the scripts first, then feel free to run [`build_local.command`](./build_local.command) 👍.
 The GitHub action runs the same [`build_local.sh`](./build_local.sh).
-It contains some variables to allow for customizations.
+It contains some variables to allow for customizations, such as `CROSS_OVER_VERSION`.
+You can also run it from the source archive of a release, after unpacking it.
 
 Note, that this is an [MIT](LICENSE.md) repo. If you break something on your system doing so, it's your fault 😉
 
@@ -101,4 +108,6 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
 
 ## License
 
-[MIT](LICENSE.md) © [Gabriel Le Breton](https://gableroux.com)
+The scripts of this repository are under the [MIT](LICENSE.md) license © [Gabriel Le Breton](https://gableroux.com).
+
+The MIT license does not cover the builds. Wine is under the GNU LGPL 2.1 or later, DXVK under the zlib license, and the libraries they include have their own licenses. Each archive has a `NOTICE` file and all the texts in its `LICENSES` folder.

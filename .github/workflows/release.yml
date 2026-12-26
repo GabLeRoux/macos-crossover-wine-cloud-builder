@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CrossOver version
+        required: true
+        type: choice
+        options: [ 26.3.0, 26.2.0, 26.1.0, 26.0.0 ]
+      build_number:
+        description: Build number, the next one if this version already has a release
+        required: true
+        type: string
+        default: '1'
+      dry_run:
+        description: Do everything except create the release
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the branch, the version and the tag
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          stop() { echo "::error::$*"; exit 1; }
+          [[ "${GITHUB_REF}" == refs/heads/main ]] || stop "Releases are made from main only, not from ${GITHUB_REF}"
+          [[ "${GITHUB_REPOSITORY}" == GabLeRoux/macos-crossover-wine-cloud-builder ]] || stop "Releases are made from GabLeRoux/macos-crossover-wine-cloud-builder only"
+          [[ "${VERSION}" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || stop "Invalid version"
+          [[ "${BUILD_NUMBER}" =~ ^[1-9][0-9]{0,2}$ ]] || stop "The build number must be between 1 and 999"
+          grep -qF "  crossover-sources-${VERSION}.tar.gz" sources.sha256 || stop "${VERSION} is not in sources.sha256"
+          tag="${VERSION}-${BUILD_NUMBER}"
+          tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/tags" --jq '.[].name')"
+          if grep -qxF "${tag}" <<< "${tags}"; then stop "${tag} already exists, use the next build number"; fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ inputs.version }}
+      build_number: ${{ inputs.build_number }}
+
+  publish:
+    name: Publish ${{ needs.check.outputs.tag }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    needs: [ check, build ]
+    if: github.ref == 'refs/heads/main' && github.repository == 'GabLeRoux/macos-crossover-wine-cloud-builder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    # One at a time, so that the choice of the latest release is right
+    concurrency:
+      group: release-publish
+      queue: max
+    permissions:
+      contents: write # create the release and its tag
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CROSS_OVER_VERSION: ${{ inputs.version }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the archives
+        uses: actions/download-artifact@v8
+        with:
+          name: wine-${{ inputs.version }}-${{ inputs.build_number }}
+          path: dist
+
+      - name: Check the archives
+        run: |
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          for kind in wine dxvk source; do
+            files=(dist/"${kind}"-*-"${CROSS_OVER_VERSION}-${BUILD_NUMBER}"*.tar.gz)
+            [[ ${#files[@]} -eq 1 && -f "${files[0]}" ]]
+            ./check_archive.py "${kind}" "${files[0]}"
+          done
+          # the three archives and SHA256SUMS, nothing else, all in the checksums
+          [[ "$(find dist -type f | wc -l)" -eq 4 ]]
+          [[ "$(wc -l < dist/SHA256SUMS)" -eq 3 ]]
+
+      - name: Write the release notes
+        run: |
+          ./release_notes.sh dist > "${RUNNER_TEMP}/notes.md"
+          cat "${RUNNER_TEMP}/notes.md" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Check that the release does not exist
+        run: |
+          # drafts are listed too, with the write permission of this job
+          tags="$(gh api --paginate "repos/${GH_REPO}/releases" --jq '.[].tag_name')"
+          tags+=$'\n'"$(gh api --paginate "repos/${GH_REPO}/tags" --jq '.[].name')"
+          if grep -qxF "${TAG}" <<< "${tags}"; then
+            echo "::error::${TAG} already exists, as a release, a draft or a tag"
+            exit 1
+          fi
+
+      - name: Attest the build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+
+      - name: Check the attestation
+        run: |
+          for file in dist/*; do
+            gh attestation verify "${file}" --repo "${GH_REPO}" --source-digest "${GITHUB_SHA}"
+          done
+
+      - name: Create a draft with all the files
+        id: draft
+        if: ${{ !inputs.dry_run }}
+        run: |
+          wine="$(cd dist && ls wine-*.tar.gz)"
+          gh release create "${TAG}" --draft --latest=false --target "${GITHUB_SHA}" \
+            --title "Wine $(cut -d- -f2 <<< "${wine}") built from the CrossOver ${CROSS_OVER_VERSION} sources (build ${BUILD_NUMBER})" \
+            --notes-file "${RUNNER_TEMP}/notes.md" dist/*
+
+      - name: Check the files of the draft
+        if: ${{ !inputs.dry_run }}
+        run: |
+          gh release download "${TAG}" --dir "${RUNNER_TEMP}/draft"
+          diff -r dist "${RUNNER_TEMP}/draft"
+
+      - name: Publish the draft
+        if: ${{ !inputs.dry_run }}
+        run: |
+          highest="$(
+            { gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName'; echo "${TAG}"; } |
+              grep -xE '[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' | sort -V | tail -n 1
+          )"
+          latest=false
+          if [[ "${highest}" == "${TAG}" ]]; then latest=true; fi
+          gh release edit "${TAG}" --draft=false --latest="${latest}"
+          [[ "$(gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --jq .object.sha)" == "${GITHUB_SHA}" ]]
+
+      - name: Delete the draft after a failure
+        if: ${{ (failure() || cancelled()) && steps.draft.conclusion != '' && steps.draft.conclusion != 'skipped' }}
+        run: |
+          # never a published release
+          if [[ "$(gh release view "${TAG}" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release delete "${TAG}" --yes
+          fi
