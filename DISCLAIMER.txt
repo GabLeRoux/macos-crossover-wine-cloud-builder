@@ -1,0 +1,5 @@
+Unofficial community build of Wine, compiled from the open source code that
+CodeWeavers publishes for CrossOver. It is not CrossOver and does not include the
+CrossOver application. It is not made, endorsed or supported by CodeWeavers.
+CrossOver is a trademark of CodeWeavers, Inc. Please do not ask CodeWeavers or
+WineHQ for support with this build.

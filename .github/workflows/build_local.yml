@@ -4,12 +4,26 @@ on:
   push:
     branches: [ main ]
     paths: &build_files
-      - build_local.sh
+      - '*.sh'
+      - '!release_notes.sh'
       - '*.patch'
+      - check_archive.py
+      - sources.sha256
+      - licences.txt
+      - licences/**
+      - DISCLAIMER.txt
+      - .github/workflows/build.yml
       - .github/workflows/build_local.yml
   pull_request:
+    types: [ opened, synchronize, reopened, ready_for_review ]
     paths: *build_files
   workflow_dispatch:
+    inputs:
+      version:
+        description: CrossOver version
+        type: choice
+        default: 26.3.0
+        options: [ all, 26.3.0, 26.2.0, 26.1.0, 26.0.0 ]
 
 permissions:
   contents: read
@@ -18,60 +32,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-    # this has to be synchronized with the same variable in build_local.sh
-    PACKAGE_UPLOAD: ${{ github.workspace }}/upload
-    # Homebrew has no Intel bottles anymore: keep the preinstalled packages,
-    # upgrading them would compile them from source
-    HOMEBREW_NO_AUTO_UPDATE: 1
-    HOMEBREW_NO_INSTALL_UPGRADE: 1
-
 jobs:
-  wine-crossover-local:
-
+  build:
+    # A build takes two hours, drafts wait until they are ready for review
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
-        CROSS_OVER_VERSION: [26.3.0]
-
-    # build_local.sh needs an Intel Homebrew, macos-latest is arm64
-    runs-on: macos-15-intel
-
-    env:
-      CROSS_OVER_VERSION: ${{ matrix.CROSS_OVER_VERSION }}
-
-    steps:
-
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Run build_local.sh
-        run: ./build_local.sh
-
-      - name: Check that wine runs 64-bit and 32-bit programs
-        timeout-minutes: 10
-        shell: bash # with pipefail, so that a wine failure is not hidden by grep
-        env:
-          WINEPREFIX: ${{ runner.temp }}/wineprefix
-          WINEDEBUG: -all
-          # skip the dialogs that offer to install Mono and Gecko
-          WINEDLLOVERRIDES: mscoree,mshtml=
-        run: |
-          wine="install/wine-cx${CROSS_OVER_VERSION}/usr/local/bin/wine"
-          "$wine" --version
-          "$wine" 'C:\windows\system32\cmd.exe' /c 'echo 64-bit ok' | grep '64-bit ok'
-          "$wine" 'C:\windows\syswow64\cmd.exe' /c 'echo 32-bit ok' | grep '32-bit ok'
-
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: artifacts-build_local-wine-cx${{ matrix.CROSS_OVER_VERSION }}
-          path: ${{ env.PACKAGE_UPLOAD }}
-          if-no-files-found: error
-
-      - name: Upload configure log
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: config-log-wine-cx${{ matrix.CROSS_OVER_VERSION }}
-          path: build/*/config.log
+        version: ${{ fromJSON(inputs.version == 'all' && '["26.3.0", "26.2.0", "26.1.0", "26.0.0"]' || format('["{0}"]', inputs.version || '26.3.0')) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ matrix.version }}

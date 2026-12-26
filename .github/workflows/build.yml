@@ -1,0 +1,114 @@
+name: Build
+
+# The only place where Wine is built, called by build_local.yml and release.yml
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: CrossOver version, it has to be in sources.sha256
+        required: true
+        type: string
+      build_number:
+        description: Goes in the file names, a number for a release
+        type: string
+        default: dev
+
+permissions:
+  contents: read
+
+# With pipefail, so that a failure is not hidden by the next command of a pipe
+defaults:
+  run:
+    shell: bash
+
+env:
+  CROSS_OVER_VERSION: ${{ inputs.version }}
+  BUILD_NUMBER: ${{ inputs.build_number }}
+
+jobs:
+  source:
+    name: Source ${{ inputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test the archive check
+        run: ./check_archive.py --selftest
+
+      - name: Make the source archive
+        run: ./make_source_archive.sh
+
+      - name: Upload the source archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: source-${{ inputs.version }}-${{ inputs.build_number }}
+          path: upload/
+          compression-level: 0
+          if-no-files-found: error
+
+  build:
+    name: Build ${{ inputs.version }}
+    needs: source
+    # build_local.sh needs an Intel Homebrew, macos-latest is arm64
+    runs-on: macos-15-intel
+    env:
+      # Homebrew has no Intel bottles anymore: keep the preinstalled packages,
+      # upgrading them would compile them from source
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_UPGRADE: 1
+    steps:
+      # There is no checkout: building from the source archive proves that it is
+      # the complete source of the binaries
+      - name: Download the source archive
+        uses: actions/download-artifact@v8
+        with:
+          name: source-${{ inputs.version }}-${{ inputs.build_number }}
+          path: dist
+
+      - name: Run build_local.sh from the source archive
+        run: |
+          mkdir work
+          tar xzf dist/source-*.tar.gz -C work --strip-components 1
+          cd work
+          ./build_local.sh
+          mv upload/*.tar.gz ../dist/
+
+      - name: Check that wine runs 64-bit and 32-bit programs
+        timeout-minutes: 10
+        env:
+          WINEPREFIX: ${{ runner.temp }}/wineprefix
+          WINEDEBUG: -all
+          # skip the dialogs that offer to install Mono and Gecko
+          WINEDLLOVERRIDES: mscoree,mshtml=
+        run: |
+          mkdir "${RUNNER_TEMP}/wine"
+          tar xzf dist/wine-*.tar.gz -C "${RUNNER_TEMP}/wine" --strip-components 1
+          wine="${RUNNER_TEMP}/wine/usr/local/bin/wine"
+          "$wine" --version
+          "$wine" 'C:\windows\system32\cmd.exe' /c 'echo 64-bit ok' | grep '64-bit ok'
+          "$wine" 'C:\windows\syswow64\cmd.exe' /c 'echo 32-bit ok' | grep '32-bit ok'
+
+      - name: Write the checksums
+        run: |
+          cd dist
+          shasum -a 256 -- *.tar.gz | tee SHA256SUMS
+
+      - name: Upload the archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: wine-${{ inputs.version }}-${{ inputs.build_number }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload configure log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: config-log-${{ inputs.version }}-${{ inputs.build_number }}
+          path: work/build/*/config.log

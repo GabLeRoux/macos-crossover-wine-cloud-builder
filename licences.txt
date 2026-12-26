@@ -1,0 +1,43 @@
+# Licence files that go in the binary archives, as paths in the CodeWeavers
+# sources. The first word is the archive: wine or dxvk. A missing file stops the
+# build, and so does a folder of wine/libs that is not listed here.
+# "own" marks the folders that are Wine's own code, under the licence of Wine.
+wine wine/LICENSE
+wine wine/COPYING.LIB
+wine wine/AUTHORS
+wine wine/libs/capstone/LICENSE.TXT
+wine wine/libs/capstone/LICENSE_LLVM.TXT
+wine wine/libs/compiler-rt/LICENSE.TXT
+wine wine/libs/faudio/LICENSE
+wine wine/libs/fluidsynth/COPYING.md
+wine wine/libs/fluidsynth/AUTHORS
+wine wine/libs/gsm/COPYRIGHT
+wine wine/libs/jpeg/LICENSE
+wine wine/libs/jxr/LICENSE
+wine wine/libs/lcms2/COPYING
+wine wine/libs/ldap/COPYRIGHT
+wine wine/libs/ldap/LICENSE
+wine wine/libs/mpg123/LICENSE
+wine wine/libs/mpg123/AUTHORS
+wine wine/libs/musl/COPYRIGHT
+wine wine/libs/png/LICENSE
+wine wine/libs/tiff/COPYRIGHT
+wine wine/libs/tomcrypt/LICENSE
+wine wine/libs/vkd3d/COPYING
+wine wine/libs/vkd3d/AUTHORS
+wine wine/libs/xml2/COPYING
+wine wine/libs/xslt/COPYING
+wine wine/libs/zlib/LICENSE
+own wine/libs/adsiid
+own wine/libs/dmoguids
+own wine/libs/dxerr8
+own wine/libs/dxerr9
+own wine/libs/dxguid
+own wine/libs/mfuuid
+own wine/libs/strmbase
+own wine/libs/strmiids
+own wine/libs/uuid
+own wine/libs/wbemuuid
+own wine/libs/wmcodecdspuuid
+dxvk dxvk/LICENSE
+dxvk dxvk/include/openvr/LICENSE
