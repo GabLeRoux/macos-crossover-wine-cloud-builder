@@ -162,6 +162,11 @@ jobs:
           )"
           latest=false
           if [[ "${highest}" == "${TAG}" ]]; then latest=true; fi
+          # an existing tag would be used as it is, whatever its commit
+          if gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
+            echo "::error::The tag ${TAG} was created during this run"
+            exit 1
+          fi
           gh release edit "${TAG}" --draft=false --latest="${latest}"
           [[ "$(gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --jq .object.sha)" == "${GITHUB_SHA}" ]]
 

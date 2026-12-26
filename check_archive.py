@@ -34,6 +34,7 @@ ALLOWED = {
 }
 REQUIRED = {
     "wine": {"NOTICE", "LICENSES/wine/COPYING.LIB", "LICENSES/wine/LICENSE",
+             "LICENSES/wine/notices-in-source-files.txt",
              "usr/local/bin/wine", "usr/local/bin/wineserver"},
     "dxvk": {"NOTICE", "LICENSES/dxvk/LICENSE", "x32/d3d11.dll", "x64/d3d11.dll"},
     "source": {"build_local.sh", "LICENSE.md", "sources/VERSION",

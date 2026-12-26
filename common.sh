@@ -25,8 +25,9 @@ fetch_sources() {
     expected="$(grep -F "  ${archive}" sources.sha256)" ||
         fail "CrossOver ${CROSS_OVER_VERSION} is not in sources.sha256, see README.md"
     if [[ ! -f "${archive}" ]]; then
-        curl --fail --location --retry 3 -o "${archive}" \
+        curl --fail --location --retry 3 -o "${archive}.part" \
             "https://media.codeweavers.com/pub/crossover/source/${archive}"
+        mv "${archive}.part" "${archive}"
     fi
     echo "${expected}" | shasum -a 256 -c - || fail "${archive} does not have the expected SHA-256"
 
@@ -62,6 +63,23 @@ set_names() {
     SOURCE_NAME="source-wine-dxvk-${suffix}"
 }
 
+# Prints the comments of the source files given on stdin that have a permissive
+# licence, for the code of others that Wine has outside of wine/libs
+print_notices() {
+    local file
+    while read -r file; do
+        printf '======== %s\n\n' "${file#sources/}"
+        awk '
+            !inside && index($0, "/*") { inside = 1; comment = "" }
+            inside { comment = comment $0 "\n" }
+            inside && /\*\// {
+                inside = 0
+                if (comment ~ /Permission is hereby granted|Redistribution and use in source/) print comment
+            }
+        ' "${file}"
+    done
+}
+
 # add_licences wine|dxvk <directory>: adds LICENSES and NOTICE
 add_licences() {
     local kind="$1" target="$2" archive path
@@ -74,6 +92,12 @@ add_licences() {
             cp "sources/${path}" "${target}/LICENSES/${path}"
         fi
     done < licences.txt
+    if [[ "${kind}" == wine ]]; then
+        grep -rlE 'Permission is hereby granted|Redistribution and use in source' \
+            --include='*.c' --include='*.h' --include='*.idl' \
+            sources/wine/{dlls,include,loader,programs,server} |
+            LC_ALL=C sort | print_notices > "${target}/LICENSES/wine/notices-in-source-files.txt"
+    fi
     {
         if [[ "${kind}" == wine ]]; then
             cat <<EOF
@@ -84,7 +108,8 @@ free software under the GNU Lesser General Public License, version 2.1 or later:
 see LICENSES/wine/LICENSE and LICENSES/wine/COPYING.LIB. Wine includes vkd3d,
 mpg123 and FluidSynth, which are under the same license.
 
-It also includes other libraries. Their licenses are in LICENSES/wine/libs.
+It also includes other libraries. Their licenses are in LICENSES/wine/libs. The
+notices of other code in Wine are in LICENSES/wine/notices-in-source-files.txt.
 This software is based in part on the work of the Independent JPEG Group.
 The Tahoma font of Wine is based on Bitstream Vera.
 EOF
