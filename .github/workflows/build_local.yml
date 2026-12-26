@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths: &build_files
       - '*.sh'
+      - '!release_notes.sh'
       - '*.patch'
       - check_archive.py
       - sources.sha256
