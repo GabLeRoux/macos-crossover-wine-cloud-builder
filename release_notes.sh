@@ -31,20 +31,27 @@ Wine ${wine_version} for macOS, built from the CrossOver ${CROSS_OVER_VERSION} s
 ## Requirements
 
 - An Intel Mac, or an Apple silicon Mac with Rosetta 2.
-- Wine is compiled for macOS 10.14 or later. It was only started on macOS 15, by the build.
+- Wine is compiled for macOS 10.14 or later. The build only starts it on macOS 15.
 - Some libraries are not included. Wine starts without them, but it needs FreeType to show TrueType fonts, GnuTLS for secure connections, SDL2 for game controllers and MoltenVK for Vulkan. With an Intel Homebrew in \`/usr/local\`: \`arch -x86_64 /usr/local/bin/brew install freetype gnutls molten-vk sdl2\`.
 
-## Install
+## Verify
 
 \`\`\`sh
 shasum -a 256 --ignore-missing -c SHA256SUMS
 gh attestation verify ${wine} --repo ${GITHUB_REPOSITORY}
+\`\`\`
+
+If one of these commands fails, do not install the files. The second one is optional. It needs the [GitHub CLI](https://cli.github.com) and checks that a workflow of this repository made the file.
+
+## Install
+
+\`\`\`sh
 tar xzf ${wine}
 xattr -dr com.apple.quarantine ${wine%.tar.gz}
 ${wine%.tar.gz}/usr/local/bin/wine --version
 \`\`\`
 
-The second command is optional. It needs the [GitHub CLI](https://cli.github.com) and proves that this repository's workflow made the file. The \`xattr\` command is needed after a download with a browser, because the programs are not signed by an identified developer.
+The \`xattr\` command is needed after a download with a browser, because the programs are not signed by an identified developer.
 
 ## Not tested
 

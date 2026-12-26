@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# With pipefail, so that a failure is not hidden by the next command of a pipe
+defaults:
+  run:
+    shell: bash
+
 env:
   CROSS_OVER_VERSION: ${{ inputs.version }}
   BUILD_NUMBER: ${{ inputs.build_number }}
@@ -75,7 +80,6 @@ jobs:
 
       - name: Check that wine runs 64-bit and 32-bit programs
         timeout-minutes: 10
-        shell: bash # with pipefail, so that a wine failure is not hidden by grep
         env:
           WINEPREFIX: ${{ runner.temp }}/wineprefix
           WINEDEBUG: -all

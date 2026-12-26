@@ -18,7 +18,7 @@ These are unofficial community builds of Wine, compiled from the open source cod
 | CrossOver sources | Wine | Status |
 | --- | --- | --- |
 | 26.0.0, 26.1.0, 26.2.0, 26.3.0 | 11.0 | Built by the GitHub action |
-| 23 to 25 | 8.0.1 to 10.0 | Not supported. These versions are [reported][legacy-wine] not to build with the current Homebrew toolchain without major workarounds |
+| 23 to 25 | 8.0.1 to 10.0 | Not supported. These versions are [reported][legacy-wine] not to build with the current Homebrew toolchain without major workarounds. With 25.1.1, DXVK was built but the configuration of Wine failed: `distversion.h` is missing from the sources |
 | 19 to 22 | | Not supported. They need the `wine32on64` compiler from `gcenx/wine/cx-llvm`, which was [removed from the tap][cx-llvm-removed] in January 2025 |
 
 ### Known limits

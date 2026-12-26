@@ -21,6 +21,11 @@ on:
 
 permissions: {}
 
+# With pipefail, so that a failure is not hidden by the next command of a pipe
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release-${{ inputs.version }}
   cancel-in-progress: false
