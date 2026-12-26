@@ -37,7 +37,7 @@ Wine ${wine_version} for macOS, built from the CrossOver ${CROSS_OVER_VERSION} s
 ## Verify
 
 \`\`\`sh
-shasum -a 256 --ignore-missing -c SHA256SUMS
+grep ${wine} SHA256SUMS | shasum -a 256 -c -
 gh attestation verify ${wine} --repo ${GITHUB_REPOSITORY}
 \`\`\`
 
