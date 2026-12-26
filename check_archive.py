@@ -53,10 +53,13 @@ def check(kind, path):
             if member.name != top and not member.name.startswith(top + "/"):
                 errors.append(f"outside of {top}/: {member.name}")
                 continue
+            name = member.name[len(top) + 1:]
+            if ".." in name.split("/"):
+                errors.append(f"unsafe path: {name}")
+                continue
             if member.isdir():
                 continue
-            name = member.name[len(top) + 1:]
-            if ".." in name.split("/") or not member.isfile():
+            if not member.isfile():
                 errors.append(f"not a regular file: {name}")
                 continue
             seen.add(name)
@@ -82,6 +85,7 @@ def selftest():
         ({"usr/local/lib/libMoltenVK.dylib": b""}, "not in the reviewed list"),
         ({dll + "libd3dshared.dll": good[dll + "ntdll.dll"]}, "must not be distributed"),
         ({"NOTICE": None}, "missing: NOTICE"),
+        ({"../outside/": b""}, "unsafe path"),
     ]
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "test.tar.gz")
@@ -91,6 +95,8 @@ def selftest():
                     if data is not None:
                         info = tarfile.TarInfo("test/" + name)
                         info.size = len(data)
+                        if name.endswith("/"):
+                            info.type = tarfile.DIRTYPE
                         archive.addfile(info, io.BytesIO(data))
             errors, _ = check("wine", path)
             if expected is None:

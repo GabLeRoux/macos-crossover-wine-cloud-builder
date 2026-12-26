@@ -138,42 +138,55 @@ jobs:
             gh attestation verify "${file}" --repo "${GH_REPO}" --source-digest "${GITHUB_SHA}"
           done
 
-      - name: Create a draft with all the files
+      # The draft is created empty, so that its ID is known before the uploads
+      - name: Create a draft
         id: draft
         if: ${{ !inputs.dry_run }}
         run: |
           wine="$(cd dist && ls wine-*.tar.gz)"
-          gh release create "${TAG}" --draft --latest=false --target "${GITHUB_SHA}" \
-            --title "Wine $(cut -d- -f2 <<< "${wine}") built from the CrossOver ${CROSS_OVER_VERSION} sources (build ${BUILD_NUMBER})" \
-            --notes-file "${RUNNER_TEMP}/notes.md" dist/*
+          id="$(gh api "repos/${GH_REPO}/releases" --jq .id \
+            -F draft=true \
+            -f tag_name="${TAG}" \
+            -f target_commitish="${GITHUB_SHA}" \
+            -f name="Wine $(cut -d- -f2 <<< "${wine}") built from the CrossOver ${CROSS_OVER_VERSION} sources (build ${BUILD_NUMBER})" \
+            -F body=@"${RUNNER_TEMP}/notes.md")"
+          echo "id=${id}" >> "${GITHUB_OUTPUT}"
 
-      - name: Check the files of the draft
+      - name: Upload the files and check them
         if: ${{ !inputs.dry_run }}
         run: |
+          gh release upload "${TAG}" dist/*
           gh release download "${TAG}" --dir "${RUNNER_TEMP}/draft"
           diff -r dist "${RUNNER_TEMP}/draft"
 
+      # Fails if the tag exists, so the release cannot use the tag of another commit
+      - name: Create the tag
+        id: tag
+        if: ${{ !inputs.dry_run }}
+        run: gh api "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" --silent
+
       - name: Publish the draft
         if: ${{ !inputs.dry_run }}
+        env:
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
         run: |
-          highest="$(
-            { gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName'; echo "${TAG}"; } |
-              grep -xE '[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' | sort -V | tail -n 1
-          )"
+          published="$(gh api --paginate "repos/${GH_REPO}/releases" --jq '.[] | select(.draft | not) | .tag_name')"
+          highest="$(printf '%s\n' "${published}" "${TAG}" | grep -xE '[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' | sort -V | tail -n 1)"
           latest=false
           if [[ "${highest}" == "${TAG}" ]]; then latest=true; fi
-          # an existing tag would be used as it is, whatever its commit
-          if gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
-            echo "::error::The tag ${TAG} was created during this run"
-            exit 1
-          fi
-          gh release edit "${TAG}" --draft=false --latest="${latest}"
-          [[ "$(gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --jq .object.sha)" == "${GITHUB_SHA}" ]]
+          gh api -X PATCH "repos/${GH_REPO}/releases/${RELEASE_ID}" \
+            -F draft=false -f make_latest="${latest}" --jq .html_url | tee -a "${GITHUB_STEP_SUMMARY}"
 
-      - name: Delete the draft after a failure
-        if: ${{ (failure() || cancelled()) && steps.draft.conclusion != '' && steps.draft.conclusion != 'skipped' }}
+      - name: Delete the draft and the tag of this run after a failure
+        if: ${{ (failure() || cancelled()) && steps.draft.outputs.id }}
+        env:
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+          TAG_CREATED: ${{ steps.tag.outcome == 'success' }}
         run: |
           # never a published release
-          if [[ "$(gh release view "${TAG}" --json isDraft --jq .isDraft)" == true ]]; then
-            gh release delete "${TAG}" --yes
+          [[ "$(gh api "repos/${GH_REPO}/releases/${RELEASE_ID}" --jq .draft)" == true ]] || exit 0
+          gh api -X DELETE "repos/${GH_REPO}/releases/${RELEASE_ID}"
+          if [[ "${TAG_CREATED}" == true ]]; then
+            gh api -X DELETE "repos/${GH_REPO}/git/refs/tags/${TAG}" ||
+              echo "::warning::The tag ${TAG} could not be deleted, use the next build number"
           fi
